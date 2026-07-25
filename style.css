@@ -120,6 +120,17 @@ body {
   width: 32px;
 }
 
+#skin-select {
+  background: var(--kbd-bg);
+  color: var(--kbd-text);
+  border: 1px solid var(--board-border);
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: inherit;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
 .game-title {
   text-align: center;
   font-size: 32px;
