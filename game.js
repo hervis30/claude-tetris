@@ -79,11 +79,124 @@ const backBtn = document.getElementById('back-btn');
 const startLevelSelect = document.getElementById('start-level-select');
 const skinSelect = document.getElementById('skin-select');
 
+const startOverlay = document.getElementById('start-overlay');
+const startLeaderboardList = document.getElementById('start-leaderboard-list');
+const startBestCombo = document.getElementById('start-best-combo');
+const startMaxLines = document.getElementById('start-max-lines');
+const playBtn = document.getElementById('play-btn');
+const startResetBtn = document.getElementById('start-reset-btn');
+
+const overRecords = document.getElementById('over-records');
+const nameEntry = document.getElementById('name-entry');
+const nameInput = document.getElementById('name-input');
+const saveNameBtn = document.getElementById('save-name-btn');
+const overLeaderboardList = document.getElementById('over-leaderboard-list');
+const overBestCombo = document.getElementById('over-best-combo');
+const overMaxLines = document.getElementById('over-max-lines');
+const overResetBtn = document.getElementById('over-reset-btn');
+
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let combo, bestComboGame;
 let gridLineColor = '#22222e';
 let startLevel = 1;
 
 const THEME_KEY = 'tetris-theme';
+const LEADERBOARD_KEY = 'tetris-leaderboard';
+const STATS_KEY = 'tetris-stats';
+const MAX_ENTRIES = 5;
+
+function loadLeaderboard() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LEADERBOARD_KEY));
+    if (Array.isArray(raw)) return raw;
+  } catch { /* ignore corrupt data */ }
+  return [];
+}
+
+function saveLeaderboard(list) {
+  localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(list));
+}
+
+function loadStats() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STATS_KEY));
+    if (raw && typeof raw === 'object') {
+      return { bestCombo: raw.bestCombo || 0, maxLines: raw.maxLines || 0 };
+    }
+  } catch { /* ignore corrupt data */ }
+  return { bestCombo: 0, maxLines: 0 };
+}
+
+function saveStats(stats) {
+  localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+}
+
+function qualifiesForTop5(points) {
+  const list = loadLeaderboard();
+  if (list.length < MAX_ENTRIES) return points > 0;
+  return points > list[list.length - 1].score;
+}
+
+function renderLeaderboard(listEl, list, highlightId) {
+  listEl.innerHTML = '';
+  if (list.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Sin récords todavía';
+    listEl.appendChild(li);
+    return;
+  }
+  list.forEach(entry => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = entry.name;
+    const points = document.createElement('span');
+    points.textContent = entry.score.toLocaleString();
+    li.appendChild(name);
+    li.appendChild(points);
+    if (highlightId && entry.id === highlightId) li.classList.add('highlight');
+    listEl.appendChild(li);
+  });
+}
+
+function renderStats(comboEl, linesEl, stats) {
+  comboEl.textContent = stats.bestCombo;
+  linesEl.textContent = stats.maxLines;
+}
+
+function renderStartScreen() {
+  renderLeaderboard(startLeaderboardList, loadLeaderboard());
+  renderStats(startBestCombo, startMaxLines, loadStats());
+}
+
+function resetRecords() {
+  if (!confirm('¿Borrar todos los récords?')) return;
+  localStorage.removeItem(LEADERBOARD_KEY);
+  localStorage.removeItem(STATS_KEY);
+  renderStartScreen();
+  renderLeaderboard(overLeaderboardList, loadLeaderboard());
+  renderStats(overBestCombo, overMaxLines, loadStats());
+}
+
+playBtn.addEventListener('click', () => {
+  startOverlay.classList.add('hidden');
+  init();
+});
+
+startResetBtn.addEventListener('click', resetRecords);
+overResetBtn.addEventListener('click', resetRecords);
+
+saveNameBtn.addEventListener('click', () => {
+  const name = nameInput.value.trim().slice(0, 12) || 'ANON';
+  const id = `${Date.now()}-${Math.random()}`;
+  const list = loadLeaderboard();
+  list.push({ id, name, score });
+  list.sort((a, b) => b.score - a.score);
+  const trimmed = list.slice(0, MAX_ENTRIES);
+  saveLeaderboard(trimmed);
+  renderLeaderboard(overLeaderboardList, trimmed, id);
+  nameEntry.classList.add('hidden');
+});
 
 function updateCanvasColors() {
   gridLineColor = getComputedStyle(document.documentElement).getPropertyValue('--grid-line').trim();
@@ -190,11 +303,15 @@ function clearLines() {
     }
   }
   if (cleared) {
+    combo++;
+    bestComboGame = Math.max(bestComboGame, combo);
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
     updateHUD();
+  } else {
+    combo = 0;
   }
 }
 
@@ -377,8 +494,25 @@ function drawNext() {
 function endGame() {
   gameOver = true;
   cancelAnimationFrame(animId);
+
+  const stats = loadStats();
+  stats.bestCombo = Math.max(stats.bestCombo, bestComboGame);
+  stats.maxLines = Math.max(stats.maxLines, lines);
+  saveStats(stats);
+
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
+
+  if (qualifiesForTop5(score)) {
+    nameEntry.classList.remove('hidden');
+    nameInput.value = '';
+  } else {
+    nameEntry.classList.add('hidden');
+  }
+  renderLeaderboard(overLeaderboardList, loadLeaderboard());
+  renderStats(overBestCombo, overMaxLines, stats);
+  overRecords.classList.remove('hidden');
+
   overlay.classList.remove('hidden');
 }
 
@@ -424,6 +558,8 @@ function init() {
   level = startLevel;
   paused = false;
   gameOver = false;
+  combo = 0;
+  bestComboGame = 0;
   dropInterval = Math.max(100, 1000 - (level - 1) * 90);
   dropAccum = 0;
   lastTime = performance.now();
@@ -437,6 +573,7 @@ function init() {
 }
 
 document.addEventListener('keydown', e => {
+  if (!startOverlay.classList.contains('hidden')) return;
   if (e.code === 'KeyP' || e.code === 'Escape') {
     if (paused && !pauseViewControls.classList.contains('hidden')) {
       showPauseView('main');
@@ -480,4 +617,4 @@ startLevelSelect.addEventListener('change', () => {
 
 initTheme();
 initSkin();
-init();
+renderStartScreen();
