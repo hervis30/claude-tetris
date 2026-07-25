@@ -15,6 +15,15 @@
       </label>
       <span class="theme-label" id="theme-label">DARK</span>
     </div>
+    <div class="skin-toggle">
+      <label class="skin-label" for="skin-select">SKIN</label>
+      <select id="skin-select" aria-label="Elegir tema visual del tablero">
+        <option value="retro">Retro</option>
+        <option value="neon">Neon</option>
+        <option value="pastel">Pastel</option>
+        <option value="pixel">Pixel Art</option>
+      </select>
+    </div>
     <h1 class="game-title">TETRIS</h1>
     <div class="game-container">
       <canvas id="board" width="300" height="600"></canvas>
@@ -48,6 +57,16 @@
             <li><kbd>P</kbd> pausa</li>
           </ul>
         </div>
+
+        <div class="panel-section records-section">
+          <span class="label">RECORDS</span>
+          <ol class="records-list" id="records-list"></ol>
+          <div class="records-stats">
+            <span>Mejor combo: <strong id="best-combo">0</strong></span>
+            <span>Máx. líneas: <strong id="max-lines">0</strong></span>
+          </div>
+          <button id="reset-records-btn" class="reset-btn">Resetear records</button>
+        </div>
       </aside>
     </div>
 
@@ -55,6 +74,14 @@
       <div class="overlay-box">
         <p id="overlay-title">GAME OVER</p>
         <p id="overlay-score"></p>
+        <div id="overlay-name-entry" class="name-entry hidden">
+          <input type="text" id="player-name-input" maxlength="12" placeholder="Tu nombre" autocomplete="off" />
+          <button id="save-score-btn">Guardar</button>
+        </div>
+        <div class="overlay-records">
+          <span class="label">TOP 5</span>
+          <ol class="records-list" id="overlay-records-list"></ol>
+        </div>
         <button id="restart-btn">Reiniciar</button>
       </div>
     </div>

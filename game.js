@@ -28,6 +28,50 @@ const PIECES = [
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
+const PASTEL_COLORS = [
+  null,
+  '#a7e8ef', // I
+  '#fff0b3', // O
+  '#e0bde8', // T
+  '#c3e8c4', // S
+  '#f3b8b8', // Z
+  '#b8cdf5', // J
+  '#fcd3a8', // L
+];
+
+const PIXEL_COLORS = [
+  null,
+  '#26c6da', // I
+  '#fbc02d', // O
+  '#ab47bc', // T
+  '#66bb6a', // S
+  '#ef5350', // Z
+  '#4a89ff', // J
+  '#ff9800', // L
+];
+
+const SKINS = {
+  retro: {
+    colors: COLORS,
+    boardBg: null,
+  },
+  neon: {
+    colors: COLORS,
+    boardBg: '#000000',
+  },
+  pastel: {
+    colors: PASTEL_COLORS,
+    boardBg: null,
+  },
+  pixel: {
+    colors: PIXEL_COLORS,
+    boardBg: null,
+  },
+};
+
+const SKIN_KEY = 'tetris-skin';
+let activeSkin = 'retro';
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -47,8 +91,18 @@ const pauseRestartBtn = document.getElementById('pause-restart-btn');
 const toggleControlsBtn = document.getElementById('toggle-controls-btn');
 const pauseControls = document.getElementById('pause-controls');
 const startLevelSelect = document.getElementById('start-level-select');
+const recordsListEl = document.getElementById('records-list');
+const bestComboEl = document.getElementById('best-combo');
+const maxLinesEl = document.getElementById('max-lines');
+const resetRecordsBtn = document.getElementById('reset-records-btn');
+const overlayNameEntry = document.getElementById('overlay-name-entry');
+const playerNameInput = document.getElementById('player-name-input');
+const saveScoreBtn = document.getElementById('save-score-btn');
+const overlayRecordsListEl = document.getElementById('overlay-records-list');
+const skinSelect = document.getElementById('skin-select');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let comboCount, runBestCombo;
 let gridLineColor = '#22222e';
 
 const THEME_KEY = 'tetris-theme';
@@ -73,6 +127,97 @@ startLevelSelect.addEventListener('change', () => {
   localStorage.setItem(START_LEVEL_KEY, startLevelSelect.value);
 });
 
+const HS_KEY = 'tetris-highscores';
+
+function defaultHighScores() {
+  return { scores: [], bestCombo: 0, maxLines: 0 };
+}
+
+function loadHighScores() {
+  try {
+    const raw = localStorage.getItem(HS_KEY);
+    if (!raw) return defaultHighScores();
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.scores)) return defaultHighScores();
+    return {
+      scores: data.scores.slice(0, 5).filter(e => e && typeof e.name === 'string' && typeof e.score === 'number'),
+      bestCombo: Number(data.bestCombo) || 0,
+      maxLines: Number(data.maxLines) || 0,
+    };
+  } catch (e) {
+    return defaultHighScores();
+  }
+}
+
+function saveHighScores(data) {
+  localStorage.setItem(HS_KEY, JSON.stringify(data));
+}
+
+function renderRecordsList(el, scores, highlightIndex) {
+  el.innerHTML = '';
+  if (!scores.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Sin puntuaciones';
+    el.appendChild(li);
+    return;
+  }
+  scores.forEach((entry, i) => {
+    const li = document.createElement('li');
+    if (i === highlightIndex) li.classList.add('highlight');
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'rec-name';
+    nameSpan.textContent = entry.name;
+    const scoreSpan = document.createElement('span');
+    scoreSpan.className = 'rec-score';
+    scoreSpan.textContent = entry.score.toLocaleString();
+    li.appendChild(nameSpan);
+    li.appendChild(scoreSpan);
+    el.appendChild(li);
+  });
+}
+
+function renderRecordsPanel() {
+  const hs = loadHighScores();
+  renderRecordsList(recordsListEl, hs.scores, -1);
+  bestComboEl.textContent = hs.bestCombo;
+  maxLinesEl.textContent = hs.maxLines;
+}
+
+function qualifiesForTop(hs, scoreVal) {
+  if (hs.scores.length < 5) return true;
+  return scoreVal > hs.scores[hs.scores.length - 1].score;
+}
+
+function submitScore() {
+  const hs = loadHighScores();
+  const name = (playerNameInput.value || '').trim().slice(0, 12) || 'Jugador';
+  const newEntry = { name, score };
+  hs.scores.push(newEntry);
+  hs.scores.sort((a, b) => b.score - a.score);
+  hs.scores = hs.scores.slice(0, 5);
+  const idx = hs.scores.indexOf(newEntry);
+  saveHighScores(hs);
+  renderRecordsPanel();
+  renderRecordsList(overlayRecordsListEl, hs.scores, idx);
+  overlayNameEntry.classList.add('hidden');
+}
+
+saveScoreBtn.addEventListener('click', submitScore);
+playerNameInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    submitScore();
+  }
+});
+
+resetRecordsBtn.addEventListener('click', () => {
+  if (!confirm('¿Seguro que quieres borrar los records?')) return;
+  saveHighScores(defaultHighScores());
+  renderRecordsPanel();
+  renderRecordsList(overlayRecordsListEl, [], -1);
+});
+
 function updateCanvasColors() {
   gridLineColor = getComputedStyle(document.documentElement).getPropertyValue('--grid-line').trim();
 }
@@ -94,6 +239,30 @@ themeSwitch.addEventListener('change', () => {
   localStorage.setItem(THEME_KEY, theme);
   applyTheme(theme);
 });
+
+function applySkin(skin) {
+  activeSkin = SKINS[skin] ? skin : 'retro';
+  if (skinSelect) skinSelect.value = activeSkin;
+  const boardBg = SKINS[activeSkin].boardBg;
+  canvas.style.background = boardBg || '';
+  nextCanvas.style.background = boardBg || '';
+  if (typeof board !== 'undefined' && board) {
+    draw();
+    drawNext();
+  }
+}
+
+function initSkin() {
+  const saved = localStorage.getItem(SKIN_KEY);
+  applySkin(saved && SKINS[saved] ? saved : 'retro');
+}
+
+if (skinSelect) {
+  skinSelect.addEventListener('change', () => {
+    localStorage.setItem(SKIN_KEY, skinSelect.value);
+    applySkin(skinSelect.value);
+  });
+}
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -156,6 +325,12 @@ function clearLines() {
       r++;
     }
   }
+  if (cleared > 0) {
+    comboCount++;
+    if (comboCount > runBestCombo) runBestCombo = comboCount;
+  } else {
+    comboCount = 0;
+  }
   if (cleared) {
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
@@ -209,15 +384,70 @@ function updateHUD() {
   levelEl.textContent = level;
 }
 
+function drawBlockRetro(context, px, py, size, color) {
+  context.fillStyle = color;
+  context.fillRect(px, py, size, size);
+  context.fillStyle = 'rgba(255,255,255,0.12)';
+  context.fillRect(px, py, size, 4);
+}
+
+function drawBlockNeon(context, px, py, size, color) {
+  context.shadowBlur = 14;
+  context.shadowColor = color;
+  context.fillStyle = color;
+  context.fillRect(px, py, size, size);
+  context.shadowBlur = 0;
+  context.shadowColor = 'transparent';
+  context.fillStyle = 'rgba(255,255,255,0.18)';
+  context.fillRect(px, py, size, 3);
+}
+
+function drawBlockPastel(context, px, py, size, color) {
+  const radius = Math.min(6, size / 4);
+  context.fillStyle = color;
+  if (typeof context.roundRect === 'function') {
+    context.beginPath();
+    context.roundRect(px, py, size, size, radius);
+    context.fill();
+  } else {
+    context.fillRect(px, py, size, size);
+  }
+  context.fillStyle = 'rgba(255,255,255,0.15)';
+  context.fillRect(px + radius, py, Math.max(0, size - radius * 2), 3);
+}
+
+function drawBlockPixel(context, px, py, size, color) {
+  context.fillStyle = color;
+  context.fillRect(px, py, size, size);
+  // dither/texture pattern: alternating darker cells in a 4x4 grid
+  const cell = Math.max(2, Math.floor(size / 4));
+  context.fillStyle = 'rgba(0,0,0,0.18)';
+  for (let ty = 0; ty < size; ty += cell) {
+    for (let tx = 0; tx < size; tx += cell) {
+      const idx = (Math.floor(tx / cell) + Math.floor(ty / cell)) % 2;
+      if (idx === 0) {
+        context.fillRect(px + tx, py + ty, cell, cell);
+      }
+    }
+  }
+  context.fillStyle = 'rgba(255,255,255,0.15)';
+  context.fillRect(px, py, size, 3);
+}
+
+const SKIN_RENDERERS = {
+  retro: drawBlockRetro,
+  neon: drawBlockNeon,
+  pastel: drawBlockPastel,
+  pixel: drawBlockPixel,
+};
+
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
-  const color = COLORS[colorIndex];
+  const skin = SKINS[activeSkin] || SKINS.retro;
+  const color = skin.colors[colorIndex];
+  const renderer = SKIN_RENDERERS[activeSkin] || drawBlockRetro;
   context.globalAlpha = alpha ?? 1;
-  context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
-  // highlight
-  context.fillStyle = 'rgba(255,255,255,0.12)';
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  renderer(context, x * size + 1, y * size + 1, size - 2, color);
   context.globalAlpha = 1;
 }
 
@@ -277,6 +507,22 @@ function endGame() {
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
   overlay.classList.remove('hidden');
+
+  const hs = loadHighScores();
+  if (runBestCombo > hs.bestCombo) hs.bestCombo = runBestCombo;
+  if (lines > hs.maxLines) hs.maxLines = lines;
+  saveHighScores(hs);
+  renderRecordsPanel();
+
+  if (qualifiesForTop(hs, score)) {
+    overlayNameEntry.classList.remove('hidden');
+    playerNameInput.value = '';
+    renderRecordsList(overlayRecordsListEl, hs.scores, -1);
+    setTimeout(() => playerNameInput.focus(), 0);
+  } else {
+    overlayNameEntry.classList.add('hidden');
+    renderRecordsList(overlayRecordsListEl, hs.scores, -1);
+  }
 }
 
 function togglePause() {
@@ -318,6 +564,8 @@ function init() {
   gameOver = false;
   dropInterval = Math.max(100, 1000 - (level - 1) * 90);
   dropAccum = 0;
+  comboCount = 0;
+  runBestCombo = 0;
   lastTime = performance.now();
   next = randomPiece();
   spawn();
@@ -325,6 +573,7 @@ function init() {
   overlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   pauseControls.classList.add('hidden');
+  overlayNameEntry.classList.add('hidden');
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
 }
@@ -367,6 +616,9 @@ toggleControlsBtn.addEventListener('click', () => {
   pauseControls.classList.toggle('hidden');
 });
 
+renderRecordsPanel();
+renderRecordsList(overlayRecordsListEl, loadHighScores().scores, -1);
 initTheme();
+initSkin();
 initStartLevelSelect();
 init();
